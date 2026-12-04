@@ -3,27 +3,574 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>小游戏合集</title>
+<title>三色麻将 · 双人配对对战</title>
 <style>
-  html,body{height:100%;margin:0;}
-  body{display:flex;align-items:center;justify-content:center;
+  :root{ --gold:#f4cf6b; }
+  *{box-sizing:border-box;}
+  body{
+    margin:0;height:100vh;overflow:hidden;
+    font-family:"Microsoft YaHei","PingFang SC",sans-serif;
     background:radial-gradient(circle at 50% 15%,#1e7a56,#0d4531 75%);
-    color:#fff;font-family:"Microsoft YaHei","PingFang SC",sans-serif;}
-  ul{list-style:none;margin:0;padding:0;text-align:center;}
-  li{margin:12px 0;}
-  a{display:inline-block;padding:12px 26px;border-radius:24px;text-decoration:none;
-    color:#3a2a05;font-weight:bold;background:linear-gradient(180deg,#f7d77e,#e0aa3c);
-    box-shadow:0 3px 0 #a9761c;}
-  a:hover{filter:brightness(1.07);}
-  p{font-size:12px;opacity:.7;margin-top:18px;text-align:center;}
+    color:#fff;
+  }
+  /* 固定 16:9 横屏画布，整体等比缩放适配窗口（竖屏也能看全） */
+  #frame{position:fixed;inset:0;overflow:auto;display:flex;}
+  #zoomBox{position:relative;flex:none;margin:auto;width:1440px;height:810px;}
+  .app{
+    position:absolute;left:0;top:0;
+    width:1440px;height:810px;
+    display:flex;gap:16px;align-items:stretch;
+    transform-origin:top left;
+    transform:scale(1);
+  }
+
+  /* 左侧面板 */
+  .side{flex:0 0 250px;display:flex;flex-direction:column;gap:10px;}
+  header{text-align:left;}
+  h1{margin:0;font-size:19px;letter-spacing:1px;color:var(--gold);
+     text-shadow:0 2px 6px rgba(0,0,0,.45);white-space:nowrap;}
+  .subtitle{font-size:11px;opacity:.75;margin-top:3px;letter-spacing:.5px;line-height:1.5;}
+
+  .players{display:flex;flex-direction:column;gap:8px;}
+  .player{
+    background:rgba(255,255,255,.09);border:2px solid rgba(255,255,255,.18);
+    border-radius:13px;padding:9px 13px;display:flex;align-items:center;
+    justify-content:space-between;transition:.25s;
+  }
+  .player.active{border-color:var(--gold);background:rgba(244,207,107,.18);
+    box-shadow:0 0 18px rgba(244,207,107,.35);}
+  .player-name{font-size:14px;font-weight:bold;}
+  .player-tag{font-size:11px;opacity:.7;display:block;margin-top:2px;}
+  .player-score{font-size:24px;font-weight:bold;color:var(--gold);line-height:1;}
+
+  .turn-bar{text-align:center;font-size:12px;background:rgba(0,0,0,.2);
+    border-radius:18px;padding:7px 10px;line-height:1.5;}
+  .turn-bar b{color:var(--gold);}
+
+  .controls{display:flex;gap:8px;flex-wrap:wrap;}
+  button{font-family:inherit;font-size:13px;font-weight:bold;padding:8px 14px;border:none;
+    border-radius:22px;cursor:pointer;background:linear-gradient(180deg,#f7d77e,#e0aa3c);
+    color:#3a2a05;box-shadow:0 3px 0 #a9761c;transition:.12s;flex:1;white-space:nowrap;}
+  button:hover{filter:brightness(1.07);}
+  button:active{transform:translateY(2px);box-shadow:0 1px 0 #a9761c;}
+  button.secondary{background:linear-gradient(180deg,#d9eee2,#9dcbb2);color:#0c3f28;
+    box-shadow:0 3px 0 #5f9376;}
+
+  details{background:rgba(0,0,0,.2);border-radius:12px;padding:8px 12px;
+    font-size:12px;line-height:1.75;}
+  summary{cursor:pointer;color:var(--gold);font-weight:bold;}
+  details ul{margin:6px 0 0;padding-left:18px;}
+  details li{margin:2px 0;}
+
+  /* 右侧牌阵 */
+  .stage{flex:1;min-width:0;display:flex;align-items:center;justify-content:center;}
+  .board-wrap{background:rgba(0,0,0,.22);border-radius:16px;padding:12px;
+    box-shadow:inset 0 0 30px rgba(0,0,0,.35);width:100%;}
+  .board{display:grid;grid-template-columns:repeat(14,var(--tile-w,64px));
+    gap:4px;justify-content:center;align-content:center;}
+
+  /* 白色立体麻将牌 */
+  .tile{
+    position:relative;width:var(--tile-w,64px);height:calc(var(--tile-w,64px)*4/3);
+    container-type:inline-size;
+    background:linear-gradient(155deg,#ffffff 0%,#fafaf6 55%,#e8e9e0 100%);
+    border:1px solid #dedfd6;border-radius:5px;
+    box-shadow:inset 1px 1px 0 #fff,inset -2px -2px 0 rgba(0,0,0,.07),
+               0 3px 0 #aebbb0,0 5px 9px rgba(0,0,0,.42);
+    cursor:pointer;user-select:none;
+    transition:transform .12s,box-shadow .12s,opacity .3s;
+  }
+  .tile:not(.empty):hover{transform:translateY(-3px);}
+  .tile.selected{box-shadow:0 0 0 3px var(--gold),0 0 16px var(--gold),0 4px 8px rgba(0,0,0,.4);
+    transform:translateY(-4px);z-index:2;}
+  .tile.edge::before{content:'';position:absolute;inset:0;border:2.5px solid rgba(255,204,77,.95);
+    border-radius:4px;pointer-events:none;box-shadow:0 0 6px rgba(255,204,77,.55);}
+  .tile.edge::after{content:'';position:absolute;bottom:4%;left:50%;
+    transform:translateX(-50%);width:7%;height:5%;min-width:3px;min-height:3px;
+    border-radius:50%;background:#e0a92c;}
+  .tile.matchable{box-shadow:0 0 0 3px #59c9ff,0 0 16px #59c9ff,0 4px 8px rgba(0,0,0,.4);
+    transform:translateY(-2px);}
+  .tile.hint{box-shadow:0 0 0 3px #59c9ff,0 0 18px #59c9ff;animation:pulse 1s infinite;}
+  .tile.error{animation:shake .35s;}
+  .tile.removing{opacity:0;transform:scale(.3);}
+  .tile.empty{background:rgba(255,255,255,.035);box-shadow:none;
+    border:1px dashed rgba(255,255,255,.1);cursor:default;}
+  @keyframes pulse{50%{box-shadow:0 0 0 5px #59c9ff,0 0 26px #59c9ff;}}
+  @keyframes shake{0%,100%{transform:translateX(0);}25%{transform:translateX(-5px);}75%{transform:translateX(5px);}}
+
+  /* 牌面 */
+  .mj-face{position:absolute;inset:6% 7% 12%;display:flex;flex-direction:column;
+    align-items:center;justify-content:center;}
+  .mj-wan .wan-num{font-family:"STKaiti","KaiTi","SimSun",serif;font-weight:700;
+    color:#1a3a9c;font-size:30cqw;line-height:1.05;}
+  .mj-wan .wan-char{font-family:"STKaiti","KaiTi","SimSun",serif;font-weight:700;
+    color:#c62828;font-size:32cqw;line-height:1.05;}
+  .mj-zhong{font-family:"STKaiti","KaiTi","SimSun",serif;font-weight:700;
+    color:#d32f2f;font-size:62cqw;line-height:1;}
+
+  .mj-dot{position:absolute;width:21%;aspect-ratio:1;border-radius:50%;
+    transform:translate(-50%,-50%);border:2px solid currentColor;
+    background:radial-gradient(circle,#fff 0 28%,currentColor 28% 44%,#fff 44% 58%,currentColor 58%);
+    box-shadow:0 1px 1px rgba(0,0,0,.22);}
+  .d-blue{color:#1a3a9c;} .d-green{color:#0e9d58;} .d-red{color:#d32f2f;}
+  .mj-dot.big{width:55%;border:3px solid #0e9d58;
+    background:radial-gradient(circle,#d32f2f 0 15%,#fff 15% 25%,#1a3a9c 25% 40%,
+               #fff 40% 50%,#0e9d58 50%);}
+
+  .mj-bar{position:absolute;width:11%;height:25%;transform:translate(-50%,-50%);
+    border-radius:45%;border:1px solid #0a7a42;
+    background:linear-gradient(90deg,#0a7a42,#20c06c 45%,#0a7a42);
+    box-shadow:inset 0 0 0 1px rgba(255,255,255,.3);}
+  .mj-bar.b-red{border-color:#a01c1c;
+    background:linear-gradient(90deg,#a01c1c,#e65353 45%,#a01c1c);}
+  .mj-bird{width:86%;height:86%;}
+
+  .overlay{position:fixed;inset:0;background:rgba(0,0,0,.65);display:none;
+    align-items:center;justify-content:center;z-index:10;padding:20px;}
+  .overlay.show{display:flex;}
+  .modal{background:linear-gradient(160deg,#124f39,#0b3525);border:2px solid var(--gold);
+    border-radius:18px;padding:28px 32px;text-align:center;max-width:340px;width:100%;
+    box-shadow:0 12px 40px rgba(0,0,0,.5);}
+  .modal h2{margin:0 0 8px;color:var(--gold);font-size:26px;}
+  .modal p{margin:6px 0;font-size:15px;}
+  .modal .final{font-size:20px;font-weight:bold;margin:14px 0;}
+  .toast{position:fixed;top:20px;left:50%;transform:translateX(-50%) translateY(-80px);
+    background:rgba(0,0,0,.8);color:#fff;padding:10px 20px;border-radius:20px;
+    font-size:14px;opacity:0;transition:.3s;z-index:20;pointer-events:none;}
+  .toast.show{transform:translateX(-50%) translateY(0);opacity:1;}
+
+  /* 竖屏/窄窗时的轻量提示条（不遮挡游戏） */
+  .rotate-tip{position:fixed;left:50%;bottom:16px;transform:translateX(-50%) translateY(220%);
+    z-index:60;display:flex;align-items:center;justify-content:center;gap:5px;padding:5px 8px;
+    border-radius:16px;background:rgba(4,32,22,.9);border:1px solid rgba(244,207,107,.5);
+    box-shadow:0 6px 20px rgba(0,0,0,.4);font-size:11px;white-space:nowrap;
+    max-width:96vw;overflow:hidden;transition:transform .3s;}
+  .rotate-tip.show{transform:translateX(-50%) translateY(0);}
+  .rotate-tip span{flex:0 1 auto;opacity:.88;line-height:1.4;overflow:hidden;text-overflow:ellipsis;}
+  .rotate-tip button{flex:none;padding:3px 8px;font-size:11px;box-shadow:0 2px 0 #a9761c;}
+  .rotate-tip .x{background:transparent;color:#fff;box-shadow:none;font-size:14px;
+    line-height:1;padding:1px 4px;opacity:.55;}
+  .rotate-tip .x:hover{opacity:1;}
+  /* 按窗口尺寸自动切换：一行 → 两行 → 只留按钮 */
+  .rotate-tip.stack{flex-wrap:wrap;white-space:normal;row-gap:5px;padding:6px 10px;}
+  .rotate-tip.stack span{flex:1 1 100%;text-align:center;}
+  .rotate-tip.mini span{display:none;}
+  .rotate-tip.mini{gap:4px;padding:4px 7px;}
+  .rotate-tip.mini button{padding:3px 7px;font-size:10px;}
+  /* 下方没空间时自动改到顶部 */
+  .rotate-tip.top{bottom:auto;top:10px;transform:translateX(-50%) translateY(-220%);}
+  .rotate-tip.top.show{transform:translateX(-50%) translateY(0);}
 </style>
 </head>
 <body>
-<div>
-  <ul>
-    <li><a href="mahjong-pair-battle/">三色麻将 · 双人配对对战</a></li>
-  </ul>
-  <p>每个项目一个子文件夹，点进去即可开始</p>
+<div id="frame"><div id="zoomBox">
+<div class="app">
+  <aside class="side">
+    <header>
+      <h1>三色麻将 · 双人配对</h1>
+      <div class="subtitle">112 张牌 &nbsp;|&nbsp; 8 行 × 14 列<br>万 · 筒 · 条 + 四张红中<br><b>横屏专用</b></div>
+    </header>
+
+    <div class="players">
+      <div class="player active" id="p0">
+        <div><span class="player-name">玩家一</span><span class="player-tag" id="tag0">当前回合</span></div>
+        <div class="player-score" id="score0">0</div>
+      </div>
+      <div class="player" id="p1">
+        <div><span class="player-name">玩家二</span><span class="player-tag" id="tag1">等待中</span></div>
+        <div class="player-score" id="score1">0</div>
+      </div>
+    </div>
+
+    <div class="turn-bar">现在是 <b id="turnName">玩家一</b> 的回合<br>在每列最上/最下的牌中挑两张同牌</div>
+
+    <div class="controls">
+      <button onclick="showHint()">提示</button>
+      <button class="secondary" onclick="reshuffle(true)">重排</button>
+      <button class="secondary" onclick="newGame()">重新开始</button>
+    </div>
+
+    <details>
+      <summary>游戏规则</summary>
+      <ul>
+        <li>共 <b>112 张</b>牌，排成 <b>8 行 14 列</b>：万、筒、条各 1~9 各 4 张，加 <b>4 张红中</b>。</li>
+        <li>可拣的牌 = <b>每一列当前剩下的最上面和最下面各一张</b>（开局即第 1 行与第 8 行），带金框标记。</li>
+        <li>这些牌之间<b>任意两张同牌即可配对</b>：首配首、尾配尾、首配尾都行，<b>不限同一列</b>。</li>
+        <li>某列顶端被拣走后，下一张成为新的顶端。</li>
+        <li><b>红中是万能牌</b>，可配任意牌。</li>
+        <li>计分：<b>一对只算一次分，不翻倍</b>。数字对按面值计，含红中的一对算 <b>10 分</b>。</li>
+        <li>两人轮流拣牌；配不出时游戏结束，<b>总分高者获胜</b>，牌拣不完属正常。</li>
+      </ul>
+    </details>
+  </aside>
+
+  <main class="stage">
+    <div class="board-wrap"><div class="board" id="board"></div></div>
+  </main>
 </div>
+</div></div>
+
+<div class="rotate-tip" id="rotateTip">
+  <span id="tipText">竖屏已自动缩放，可放大查看</span>
+  <button onclick="setZoom(1.25)">放大</button>
+  <button onclick="setZoom(0.8)">缩小</button>
+  <button class="secondary" onclick="resetZoom()">适应</button>
+  <button onclick="enterLandscape()">全屏横屏</button>
+  <button class="x" onclick="dismissTip()" title="关闭">×</button>
+</div>
+
+<div class="overlay" id="overlay">
+  <div class="modal">
+    <h2 id="resultTitle">游戏结束</h2>
+    <div class="final" id="resultScore"></div>
+    <p id="resultDesc"></p>
+    <button onclick="newGame()">再来一局</button>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const ROWS = 8, COLS = 14;
+const CN = ['','一','二','三','四','五','六','七','八','九'];
+
+const TONG_LAYOUT = {
+  1:[[50,50,'big']],
+  2:[[50,28,'blue'],[50,72,'green']],
+  3:[[26,26,'blue'],[50,50,'red'],[74,74,'green']],
+  4:[[30,30,'green'],[70,30,'blue'],[30,70,'blue'],[70,70,'green']],
+  5:[[26,26,'green'],[74,26,'green'],[50,50,'red'],[26,74,'green'],[74,74,'green']],
+  6:[[32,20,'green'],[68,20,'green'],[32,50,'red'],[68,50,'red'],[32,80,'green'],[68,80,'green']],
+  7:[[22,22,'green'],[50,22,'green'],[78,22,'green'],[18,62,'blue'],[39,62,'red'],[61,62,'red'],[82,62,'blue']],
+  8:[[25,18,'blue'],[50,18,'blue'],[75,18,'blue'],[25,44,'green'],[75,44,'green'],[25,72,'red'],[50,72,'red'],[75,72,'green']],
+  9:[[20,20,'blue'],[50,20,'red'],[80,20,'green'],[20,50,'red'],[50,50,'green'],[80,50,'blue'],[20,80,'green'],[50,80,'blue'],[80,80,'red']]
+};
+const TIAO_LAYOUT = {
+  2:[[50,30,'green'],[50,70,'green']],
+  3:[[50,22,'green'],[30,70,'green'],[70,70,'green']],
+  4:[[30,30,'green'],[70,30,'green'],[30,70,'green'],[70,70,'green']],
+  5:[[28,28,'green'],[72,28,'green'],[50,50,'red'],[28,72,'green'],[72,72,'green']],
+  6:[[30,20,'green'],[70,20,'green'],[30,50,'green'],[70,50,'green'],[30,80,'green'],[70,80,'green']],
+  7:[[50,18,'red'],[25,52,'green'],[50,52,'green'],[75,52,'green'],[25,80,'green'],[50,80,'green'],[75,80,'green']],
+  8:[[25,20,'green'],[50,20,'green'],[75,20,'green'],[25,50,'green'],[75,50,'green'],[25,80,'green'],[50,80,'green'],[75,80,'green']],
+  9:[[25,20,'green'],[50,20,'green'],[75,20,'green'],[25,50,'green'],[50,50,'red'],[75,50,'green'],[25,80,'green'],[50,80,'green'],[75,80,'green']]
+};
+const BIRD_SVG = `<svg class="mj-bird" viewBox="0 0 60 80" xmlns="http://www.w3.org/2000/svg">
+  <path d="M30 32 Q10 14 8 40 Q14 56 30 50" fill="#0e9d58"/>
+  <path d="M30 46 Q8 56 12 72 Q26 68 33 54" fill="#0e9d58" opacity=".9"/>
+  <ellipse cx="31" cy="42" rx="8" ry="15" fill="#1a3a9c"/>
+  <circle cx="31" cy="22" r="7" fill="#1a3a9c"/>
+  <path d="M31 15 l3 -9 l3 9" fill="#d32f2f"/>
+  <path d="M38 21 l9 3 l-9 3" fill="#d32f2f"/>
+  <circle cx="33" cy="20" r="1.6" fill="#fff"/>
+  <path d="M28 57 l-5 15 M34 57 l5 15" stroke="#d32f2f" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+</svg>`;
+
+function tongDots(n){
+  return TONG_LAYOUT[n].map(([x,y,col])=>
+    `<i class="mj-dot ${col==='big'?'big':'d-'+col}" style="left:${x}%;top:${y}%"></i>`).join('');
+}
+function tiaoBars(n){
+  if(n===1) return BIRD_SVG;
+  return TIAO_LAYOUT[n].map(([x,y,col])=>
+    `<i class="mj-bar b-${col}" style="left:${x}%;top:${y}%"></i>`).join('');
+}
+function tileFace(t){
+  if(t.isRed) return `<div class="mj-face"><div class="mj-zhong">中</div></div>`;
+  if(t.suit==='wan') return `<div class="mj-face mj-wan"><div class="wan-num">${CN[t.num]}</div><div class="wan-char">萬</div></div>`;
+  if(t.suit==='tong') return `<div class="mj-face">${tongDots(t.num)}</div>`;
+  return `<div class="mj-face">${tiaoBars(t.num)}</div>`;
+}
+
+function buildDeck(){
+  const deck=[]; let id=0;
+  ['wan','tong','tiao'].forEach(suit=>{
+    for(let n=1;n<=9;n++){
+      for(let k=0;k<4;k++) deck.push({id:id++,suit,num:n,score:n,isRed:false});
+    }
+  });
+  for(let i=0;i<4;i++) deck.push({id:id++,suit:'red',num:0,score:10,isRed:true});
+  return deck; // 112
+}
+function shuffle(arr){
+  for(let i=arr.length-1;i>0;i--){
+    const j=Math.floor(Math.random()*(i+1));
+    [arr[i],arr[j]]=[arr[j],arr[i]];
+  }
+  return arr;
+}
+
+let board=[], scores=[0,0], currentPlayer=0, selected=null, locked=false, finished=false;
+const boardEl=document.getElementById('board');
+
+function columnEdges(c){
+  let top=-1, bottom=-1;
+  for(let r=0;r<ROWS;r++){
+    if(board[r][c]){ if(top===-1) top=r; bottom=r; }
+  }
+  return {top,bottom};
+}
+function isSelectable(r,c){
+  const {top,bottom}=columnEdges(c);
+  return r===top||r===bottom;
+}
+function selectableTiles(){
+  const list=[];
+  for(let c=0;c<COLS;c++){
+    const {top,bottom}=columnEdges(c);
+    if(top===-1) continue;
+    list.push({r:top,c,tile:board[top][c]});
+    if(bottom!==top) list.push({r:bottom,c,tile:board[bottom][c]});
+  }
+  return list;
+}
+function tilesMatch(a,b){
+  if(a.isRed||b.isRed) return true;
+  return a.suit===b.suit&&a.num===b.num;
+}
+function pairScore(a,b){ return Math.max(a.score,b.score); }
+function pairable(a,b){
+  if(a.r===b.r&&a.c===b.c) return false;
+  if(!isSelectable(a.r,a.c)||!isSelectable(b.r,b.c)) return false;
+  return tilesMatch(a.tile,b.tile);
+}
+function findAvailablePair(){
+  const list=selectableTiles();
+  for(let i=0;i<list.length;i++)for(let j=i+1;j<list.length;j++){
+    if(tilesMatch(list[i].tile,list[j].tile)) return [list[i],list[j]];
+  }
+  return null;
+}
+function remaining(){
+  let n=0;
+  for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++) if(board[r][c]) n++;
+  return n;
+}
+
+/* ---------- 横屏画布：固定 16:9，整体等比缩放 ---------- */
+const LOGIC_W = 1440, LOGIC_H = 810;
+const MIN_LAND_W = 620;
+const READABLE = 0.7;      // 进入时希望达到的可读缩放比例
+let tipDismissed = false;
+let zoom = 1, autoZoom = true;
+
+function fitStage(){
+  const fitW = window.innerWidth / LOGIC_W;
+  const fitH = window.innerHeight / LOGIC_H;
+  const fit = Math.min(fitW, fitH);
+  if(autoZoom){
+    // 只在高度还有余量时放大：保证不出现纵向滚动，只横向滚动
+    const target = Math.min(READABLE, fitH);
+    zoom = target > fit * 1.08 ? target / fit : 1;   // 差距太小就不放大，免得平白出现滚动条
+  }
+  const s = fit * zoom;
+  const box = document.getElementById('zoomBox');
+  const app = document.querySelector('.app');
+  box.style.width  = (LOGIC_W * s).toFixed(1) + 'px';
+  box.style.height = (LOGIC_H * s).toFixed(1) + 'px';
+  app.style.transform = `scale(${s})`;
+  document.getElementById('frame').style.cursor = zoom > 1.001 ? 'grab' : 'default';
+}
+function setZoom(f){
+  autoZoom = false;
+  zoom = Math.max(0.75, Math.min(3, zoom * f));
+  fitStage(); updateTip();
+}
+function resetZoom(){ autoZoom = false; zoom = 1; fitStage(); updateTip(); }
+function isLandscapeOK(){
+  return window.innerWidth > window.innerHeight && window.innerWidth >= MIN_LAND_W;
+}
+function updateTip(){
+  const tip = document.getElementById('rotateTip');
+  const show = (zoom > 1.05 || !isLandscapeOK()) && !tipDismissed;
+  tip.classList.toggle('show', show);
+  const txt = document.getElementById('tipText');
+  if(txt) txt.textContent = zoom > 1.05
+    ? `${(zoom * 100).toFixed(0)}% · 左右滚动`
+    : '已缩放，可放大';
+  layoutTip();
+}
+/* 提示条按当前窗口尺寸自适应：够宽一行、偏窄两行、再窄只留按钮；下方无空间则改到顶部 */
+function layoutTip(){
+  const tip = document.getElementById('rotateTip');
+  if(!tip.classList.contains('show')) return;
+  tip.classList.remove('stack','mini');
+  const span = document.getElementById('tipText');
+  span.style.flex = '0 0 auto';          // 先按不压缩测量真实所需宽度
+  const need = tip.scrollWidth;
+  span.style.flex = '';
+  const avail = Math.min(window.innerWidth * 0.96, 640);
+  if(need > avail + 1){
+    tip.classList.add('stack');
+    if(tip.scrollWidth > avail + 1) tip.classList.add('mini');
+  }
+  // 底部空隙不足时移到顶部，避免压住牌阵
+  const boxH = document.getElementById('zoomBox').getBoundingClientRect().height;
+  const gap = (window.innerHeight - boxH) / 2;
+  tip.classList.toggle('top', gap < tip.getBoundingClientRect().height + 24);
+}
+function dismissTip(){ tipDismissed = true; updateTip(); }
+async function enterLandscape(){
+  try{
+    if(document.documentElement.requestFullscreen){
+      await document.documentElement.requestFullscreen();
+    }
+  }catch(e){}
+  try{
+    if(screen.orientation && screen.orientation.lock){
+      await screen.orientation.lock('landscape');
+    }
+  }catch(e){}
+  setTimeout(()=>{ fitStage(); fitBoard(); updateTip(); }, 350);
+}
+function relayout(){ fitStage(); fitBoard(); updateTip(); }
+
+/* ---------- 自适应牌宽，横屏一屏放下 ---------- */
+function fitBoard(){
+  const wrap=document.querySelector('.board-wrap');
+  if(!wrap) return;
+  const gap=4;
+  const availW=wrap.clientWidth-24;                 // 布局像素，不受整体缩放影响
+  const availH=LOGIC_H-24;
+  const byW=(availW-(COLS-1)*gap)/COLS;
+  const byH=((availH-(ROWS-1)*gap)/ROWS)*3/4;
+  const w=Math.max(26,Math.min(byW,byH));
+  boardEl.style.setProperty('--tile-w',w.toFixed(1)+'px');
+}
+
+function render(){
+  const edges=[];
+  for(let c=0;c<COLS;c++) edges[c]=columnEdges(c);
+  boardEl.innerHTML='';
+  for(let r=0;r<ROWS;r++){
+    for(let c=0;c<COLS;c++){
+      const el=document.createElement('div'), t=board[r][c];
+      el.className='tile '+(t?'':'empty');
+      el.dataset.r=r; el.dataset.c=c;
+      if(t){
+        el.innerHTML=tileFace(t);
+        el.addEventListener('click',()=>onTileClick(r,c));
+        const edge=(r===edges[c].top||r===edges[c].bottom);
+        if(edge) el.classList.add('edge');
+        if(selected&&selected.r===r&&selected.c===c) el.classList.add('selected');
+        if(selected&&edge&&!(selected.r===r&&selected.c===c)&&tilesMatch(selected.tile,t))
+          el.classList.add('matchable');
+      }
+      boardEl.appendChild(el);
+    }
+  }
+}
+function renderScoreboard(){
+  for(let i=0;i<2;i++){
+    document.getElementById('score'+i).textContent=scores[i];
+    document.getElementById('p'+i).classList.toggle('active',i===currentPlayer&&!finished);
+    document.getElementById('tag'+i).textContent=finished?'':(i===currentPlayer?'当前回合':'等待中');
+  }
+  document.getElementById('turnName').textContent=currentPlayer===0?'玩家一':'玩家二';
+}
+
+function onTileClick(r,c){
+  if(locked||finished||!board[r][c]) return;
+  if(!isSelectable(r,c)){ toast('只能拣每一列最上或最下的牌'); return; }
+  const t=board[r][c];
+  if(selected&&selected.r===r&&selected.c===c){ selected=null; render(); return; }
+  if(!selected){ selected={r,c,tile:t}; render(); return; }
+
+  const a=selected, b={r,c,tile:t};
+  if(pairable(a,b)){ resolveMatch(a,b); return; }
+  selected=null; render();
+  flashError(r,c);
+  const other=document.querySelector(`.tile[data-r="${a.r}"][data-c="${a.c}"]`);
+  if(other) other.classList.add('error');
+  toast('这两张牌不能配对');
+}
+function flashError(r,c){
+  const el=document.querySelector(`.tile[data-r="${r}"][data-c="${c}"]`);
+  if(el) el.classList.add('error');
+}
+function resolveMatch(a,b){
+  locked=true;
+  const e1=document.querySelector(`.tile[data-r="${a.r}"][data-c="${a.c}"]`);
+  const e2=document.querySelector(`.tile[data-r="${b.r}"][data-c="${b.c}"]`);
+  e1&&e1.classList.add('removing'); e2&&e2.classList.add('removing');
+  const gain=pairScore(a.tile,b.tile);
+  scores[currentPlayer]+=gain; renderScoreboard(); toast(`+${gain} 分！`);
+  setTimeout(()=>{
+    board[a.r][a.c]=null; board[b.r][b.c]=null;
+    selected=null;
+    if(remaining()===0){ endGame(false); return; }
+    if(!findAvailablePair()){ endGame(true); return; }
+    currentPlayer=1-currentPlayer;
+    locked=false; render(); renderScoreboard();
+  },300);
+}
+function showHint(){
+  if(finished||locked) return;
+  const pair=findAvailablePair();
+  if(!pair){ toast('没有可配对的牌了'); return; }
+  document.querySelectorAll('.tile.hint').forEach(e=>e.classList.remove('hint'));
+  pair.forEach(p=>{
+    const el=document.querySelector(`.tile[data-r="${p.r}"][data-c="${p.c}"]`);
+    if(el) el.classList.add('hint');
+  });
+  setTimeout(()=>document.querySelectorAll('.tile.hint').forEach(e=>e.classList.remove('hint')),2500);
+}
+function reshuffle(manual){
+  const tiles=[];
+  for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++) if(board[r][c]) tiles.push(board[r][c]);
+  shuffle(tiles);
+  let k=0;
+  for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++) board[r][c]=tiles[k++]||null;
+  selected=null; render();
+  if(manual) toast('牌阵已重新排列');
+}
+function endGame(stuck){
+  finished=true; locked=false; renderScoreboard();
+  const [a,b]=scores;
+  const title=document.getElementById('resultTitle'), desc=document.getElementById('resultDesc');
+  document.getElementById('resultScore').innerHTML=`玩家一 ${a} 分 &nbsp;:&nbsp; ${b} 分 玩家二`;
+  let msg;
+  if(a===b){ title.textContent='平局！'; msg='两位高手旗鼓相当。'; }
+  else{ const w=a>b?'玩家一':'玩家二'; title.textContent=`${w} 获胜！`; msg=`以 ${Math.abs(a-b)} 分的优势胜出。`; }
+  desc.textContent=stuck?'已无可配对的牌，'+msg:msg;
+  document.getElementById('overlay').classList.add('show');
+}
+function newGame(){
+  const deck=shuffle(buildDeck());
+  board=Array.from({length:ROWS},()=>Array(COLS).fill(null));
+  let k=0;
+  for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++) board[r][c]=deck[k++];
+  scores=[0,0]; currentPlayer=0; selected=null; locked=false; finished=false;
+  document.getElementById('overlay').classList.remove('show');
+  document.querySelectorAll('.tile.hint').forEach(e=>e.classList.remove('hint'));
+  render(); renderScoreboard(); fitBoard();
+}
+let toastTimer;
+function toast(msg){
+  const el=document.getElementById('toast');
+  el.textContent=msg; el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer=setTimeout(()=>el.classList.remove('show'),1400);
+}
+/* ---------- 窗口变化（缩放 / 旋转）统一调度 ---------- */
+let relayoutTimer = null;
+function scheduleRelayout(delay){
+  clearTimeout(relayoutTimer);
+  relayoutTimer = setTimeout(()=>{
+    relayout();                 // 先按新尺寸重算画布与缩放
+    setTimeout(layoutTip, 320); // 等尺寸稳定后再排提示条
+  }, delay || 60);
+}
+window.addEventListener('resize', ()=>scheduleRelayout(60));
+window.addEventListener('orientationchange', ()=>scheduleRelayout(280));
+if(window.screen && screen.orientation && screen.orientation.addEventListener){
+  screen.orientation.addEventListener('change', ()=>scheduleRelayout(280));
+}
+if(window.visualViewport){
+  window.visualViewport.addEventListener('resize', ()=>scheduleRelayout(120));
+}
+newGame();
+relayout();
+setTimeout(layoutTip, 300);
+</script>
 </body>
 </html>
